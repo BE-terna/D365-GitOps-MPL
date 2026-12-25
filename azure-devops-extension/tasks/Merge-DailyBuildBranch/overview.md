@@ -48,6 +48,16 @@ steps:
 - `defaultPriority`: Fallback priority if no `priority:x` label is present (default: `100`)
 - `skipUnchangedPush`: Skip force-push when branch content is unchanged (default: `false`)
 
+## AxLabel merge driver
+
+The task registers the `d365fo-label` git merge driver before merging pull requests. Labels
+added or changed by different pull requests are merged by label ID instead of by line. Assign it
+in `.gitattributes` of your repository:
+
+```gitattributes
+**/AxLabelFile/LabelResources/*/*.label.txt merge=d365fo-label
+```
+
 ## XML merge driver
 
 The task registers the `d365fo-xml` git merge driver before merging pull requests. Conflicts

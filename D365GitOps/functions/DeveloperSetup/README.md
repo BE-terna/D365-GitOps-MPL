@@ -47,14 +47,15 @@ Writes the following entries to git config (`--local` or `--global`):
 
 ```
 merge.d365fo-label.name   = AxLabel file merger
-merge.d365fo-label.driver = pwsh -File "<path>/Merge-D365LabelFile.ps1" -Base %O -Ours %A -Theirs %B -MarkerSize %L -FilePath %P
+merge.d365fo-label.driver = pwsh -NoProfile -File "<path>/Merge-D365LabelFile.ps1" -Base %O -Ours %A -Theirs %B -MarkerSize %L -FilePath %P
 
 merge.d365fo-xml.name   = XML merger
-merge.d365fo-xml.driver = pwsh -File "<path>/Merge-D365XmlFile.ps1" -Base %O -Ours %A -Theirs %B -MarkerSize %L -FilePath %P
+merge.d365fo-xml.driver = pwsh -NoProfile -File "<path>/Merge-D365XmlFile.ps1" -Base %O -Ours %A -Theirs %B -MarkerSize %L -FilePath %P
 ```
 
 Driver paths are resolved relative to their registration scripts, so they work
 whether installed from the PowerShell Gallery or used directly from source.
+The path contains the module version, so register the drivers again after a module update.
 
 ## Prerequisites
 
