@@ -51,6 +51,8 @@ LabelId=value
 
 ## Notes
 
+- Values and comments are merged separately and compared exactly, so changes of letter case and
+  changes of the comment only are kept.
 - Conflict markers follow standard git format; the file is left unmerged (exit 1)
   so git marks it for manual resolution.
 
@@ -123,7 +125,7 @@ Merge-D365XmlFile -ExportDefaultRules ./.xmlmergerules
 ### Tests
 
 ```powershell
-Invoke-Pester ./test/Merge-D365XmlFile.Tests.ps1   # Pester 5
+Invoke-Pester ./test   # Pester 5
 ```
 
 This driver is registered with `Register-D365XmlFileMergeDriver`.

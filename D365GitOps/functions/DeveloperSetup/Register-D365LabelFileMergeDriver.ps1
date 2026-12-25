@@ -45,9 +45,22 @@ Set-StrictMode -Version 1.0
 $ErrorActionPreference = 'Stop'
 $InformationPreference = 'Continue'
 
-$mergeLabelCommand = Get-Command $MergeLabelCommandName -ErrorAction Ignore
+$driverArguments = '-Base %O -Ours %A -Theirs %B -MarkerSize %L -FilePath %P'
+
+$mergeLabelCommand = if ($PSCmdlet.ParameterSetName -eq 'CustomCommand') {
+    Get-Command $MergeLabelCommandName -ErrorAction Ignore
+}
 if ($mergeLabelCommand) {
-    $mergeLabelScript = "-Command $($mergeLabelCommand.Name)"
+    $commandScriptPath = $mergeLabelCommand.ScriptBlock.File
+    if ($commandScriptPath) {
+        # With -File git's quoted %P (paths with spaces) reaches the script as one argument.
+        $commandScriptPath = (Resolve-Path -LiteralPath $commandScriptPath).ProviderPath.Replace('\', '/')
+        $driver = "pwsh -NoProfile -File `"$commandScriptPath`" $driverArguments"
+    }
+    else {
+        # Quoted as a whole so git's quoted %P reaches PowerShell as one string.
+        $driver = "pwsh -NoProfile -Command `"$($mergeLabelCommand.Name) $driverArguments`""
+    }
 }
 else {
     if ([System.IO.Path]::IsPathRooted($MergeLabelScriptPath)) {
@@ -56,18 +69,24 @@ else {
     else {
         $resolvedScriptPath = Join-Path $PSScriptRoot $MergeLabelScriptPath
     }
-    if (-not (Test-Path -LiteralPath $resolvedScriptPath)) {
+    if (-not (Test-Path -LiteralPath $resolvedScriptPath -PathType Leaf)) {
         throw "Merge-D365LabelFile.ps1 not found at expected path: $resolvedScriptPath"
     }
-    $mergeLabelScript = "-File `"$resolvedScriptPath`""
+    # git runs the driver through sh; forward slashes avoid backslash escaping on Windows.
+    $resolvedScriptPath = (Resolve-Path -LiteralPath $resolvedScriptPath).ProviderPath.Replace('\', '/')
+    $driver = "pwsh -NoProfile -File `"$resolvedScriptPath`" $driverArguments"
 }
-
-$driver = "pwsh $mergeLabelScript -Base %O -Ours %A -Theirs %B -MarkerSize %L -FilePath %P"
 Write-Verbose "Resolved merge driver command: $driver"
 $scope = if ($Global) { '--global' } else { '--local' }
 
-& git config $scope merge.d365fo-label.name   'AxLabel file merger'
+& git config $scope merge.d365fo-label.name 'AxLabel file merger'
+if ($LASTEXITCODE -ne 0) {
+    throw "git config $scope failed with exit code $LASTEXITCODE."
+}
 & git config $scope merge.d365fo-label.driver $driver
+if ($LASTEXITCODE -ne 0) {
+    throw "git config $scope failed with exit code $LASTEXITCODE."
+}
 
 Write-Information "Merge driver 'd365fo-label' registered ($( if ($Global) { 'global' } else { 'local' }))."
 Write-Information "  Name:   AxLabel file merger"

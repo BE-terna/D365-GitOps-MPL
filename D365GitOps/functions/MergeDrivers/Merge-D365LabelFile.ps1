@@ -185,7 +185,6 @@ function Sort-LabelEntries {
 function New-ConflictEntry {
     param(
         [string]$Id,
-        [string]$BaseComment,          # may be $null
         [pscustomobject]$OursEntry,    # $null  → ours deleted the label
         [pscustomobject]$TheirsEntry,  # $null  → theirs deleted the label
         [string]$Lt,
@@ -207,12 +206,26 @@ function New-ConflictEntry {
     $cl.Add("$Gt theirs")
 
     return [pscustomobject]@{
-        Comment       = $BaseComment
+        Comment       = $null         # part of ConflictLines
         LabelId       = $Id
         Value         = ''
         IsConflict    = $true
         ConflictLines = $cl
     }
+}
+
+# Merges one part of a label (value or comment). The comparison is exact, so changes of
+# letter case are kept too.
+function Merge-LabelPart {
+    param($Base, $Ours, $Theirs)
+
+    if ([string]::Equals($Ours, $Theirs) -or [string]::Equals($Theirs, $Base)) {
+        return @{ Text = $Ours; IsConflict = $false }
+    }
+    if ([string]::Equals($Ours, $Base)) {
+        return @{ Text = $Theirs; IsConflict = $false }
+    }
+    return @{ Text = $null; IsConflict = $true }
 }
 
 function Invoke-LabelMerge {
@@ -241,78 +254,48 @@ function Invoke-LabelMerge {
     $gt  = '>' * $MarkerSize
 
     foreach ($id in $allIds) {
-        $inB = $bMap.ContainsKey($id)
-        $inO = $oMap.ContainsKey($id)
-        $inT = $tMap.ContainsKey($id)
+        $baseEntry   = $bMap[$id]
+        $oursEntry   = $oMap[$id]
+        $theirsEntry = $tMap[$id]
 
-        # ── Not in base: newly added ──────────────────────────────────────────
-        if (-not $inB) {
-            if ($inO -and -not $inT) { $merged.Add($oMap[$id]); continue }
-            if (-not $inO -and $inT) { $merged.Add($tMap[$id]); continue }
-            # Added by both
-            if ($oMap[$id].Value -eq $tMap[$id].Value) {
-                $merged.Add($oMap[$id])
+        # ── Missing on at least one side ─────────────────────────────────────
+        if ($null -eq $oursEntry -or $null -eq $theirsEntry) {
+            $present = if ($null -ne $oursEntry) { $oursEntry } else { $theirsEntry }
+            if ($null -eq $baseEntry) {
+                # Added by one side
+                $merged.Add($present)
             }
-            else {
+            elseif ($null -ne $present -and -not [string]::Equals($present.Value, $baseEntry.Value)) {
+                # Deleted by one side, modified by the other → conflict
                 $conflictIds.Add($id)
-                $merged.Add((New-ConflictEntry $id $null $oMap[$id] $tMap[$id] $lt $sep $gt))
+                $merged.Add((New-ConflictEntry $id $oursEntry $theirsEntry $lt $sep $gt))
             }
+            # Otherwise accept the deletion
             continue
         }
 
-        # ── In base: check for deletions ─────────────────────────────────────
-        if (-not $inO -and -not $inT) {
-            # Deleted by both → drop
+        # ── Same on both sides ───────────────────────────────────────────────
+        if ([string]::Equals($oursEntry.Value, $theirsEntry.Value) -and [string]::Equals($oursEntry.Comment, $theirsEntry.Comment)) {
+            $merged.Add($oursEntry)
             continue
         }
 
-        if (-not $inO) {
-            # Deleted by ours; theirs is present
-            if ($tMap[$id].Value -eq $bMap[$id].Value) {
-                # theirs unchanged → accept our deletion
-            }
-            else {
-                # theirs modified it → conflict
-                $conflictIds.Add($id)
-                $merged.Add((New-ConflictEntry $id $bMap[$id].Comment $null $tMap[$id] $lt $sep $gt))
-            }
-            continue
-        }
+        # ── Different: 3-way merge of the value and of the comment ───────────
+        $baseValue   = if ($null -ne $baseEntry) { $baseEntry.Value }
+        $baseComment = if ($null -ne $baseEntry) { $baseEntry.Comment }
+        $value   = Merge-LabelPart $baseValue $oursEntry.Value $theirsEntry.Value
+        $comment = Merge-LabelPart $baseComment $oursEntry.Comment $theirsEntry.Comment
 
-        if (-not $inT) {
-            # Deleted by theirs; ours is present
-            if ($oMap[$id].Value -eq $bMap[$id].Value) {
-                # ours unchanged → accept their deletion
-            }
-            else {
-                # ours modified it → conflict
-                $conflictIds.Add($id)
-                $merged.Add((New-ConflictEntry $id $bMap[$id].Comment $oMap[$id] $null $lt $sep $gt))
-            }
-            continue
-        }
-
-        # ── Present in all three: standard 3-way merge ───────────────────────
-        $oChanged = $oMap[$id].Value -ne $bMap[$id].Value
-        $tChanged = $tMap[$id].Value -ne $bMap[$id].Value
-
-        if (-not $oChanged -and -not $tChanged) {
-            $merged.Add($bMap[$id])
-        }
-        elseif ($oChanged -and -not $tChanged) {
-            $merged.Add($oMap[$id])
-        }
-        elseif (-not $oChanged -and $tChanged) {
-            $merged.Add($tMap[$id])
-        }
-        elseif ($oMap[$id].Value -eq $tMap[$id].Value) {
-            # Both changed to the same value
-            $merged.Add($oMap[$id])
+        if ($value.IsConflict -or $comment.IsConflict) {
+            $conflictIds.Add($id)
+            $merged.Add((New-ConflictEntry $id $oursEntry $theirsEntry $lt $sep $gt))
         }
         else {
-            # True conflict: both changed to different values
-            $conflictIds.Add($id)
-            $merged.Add((New-ConflictEntry $id $bMap[$id].Comment $oMap[$id] $tMap[$id] $lt $sep $gt))
+            $merged.Add([pscustomobject]@{
+                Comment = $comment.Text
+                LabelId = $oursEntry.LabelId
+                Value   = $value.Text
+            })
         }
     }
 

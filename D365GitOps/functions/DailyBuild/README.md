@@ -64,11 +64,15 @@ The extension embeds this script directly, so no separate module installation is
 
 ## Merge drivers
 
-Before merging, the script registers the `d365fo-xml` merge driver
-([Merge-D365XmlFile](../MergeDrivers/README.md)), so conflicts in order-independent XML
-elements (e.g. fields or entry points added by different PRs) are resolved automatically.
-The repository decides which files use it via `.gitattributes` (e.g. `*.xml merge=d365fo-xml`)
-and can customize the rules with a committed `.xmlmergerules` file.
+Before merging, the script registers both [merge drivers](../MergeDrivers/README.md), so these
+conflicts are resolved automatically:
+
+- `d365fo-label` (`Merge-D365LabelFile`): labels added or changed by different PRs
+- `d365fo-xml` (`Merge-D365XmlFile`): order-independent XML elements, e.g. fields or entry points
+  added by different PRs
+
+The repository decides which files use them via `.gitattributes` (e.g. `*.xml merge=d365fo-xml`)
+and can customize the XML rules with a committed `.xmlmergerules` file.
 
 ## Status reporting
 

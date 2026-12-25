@@ -214,6 +214,28 @@ function Resolve-IterationIdForStatus {
 	return 1
 }
 
+function Register-MergeDriver {
+	param(
+		[Parameter(Mandatory = $true)]
+		[string]$Name,
+		[Parameter(Mandatory = $true)]
+		[string]$ScriptName
+	)
+
+	# Module layout (functions/DailyBuild -> functions/MergeDrivers) or extension task layout (ps_modules/D365GitOps).
+	$scriptPath = @(
+		(Join-Path $PSScriptRoot "../MergeDrivers/$ScriptName"),
+		(Join-Path $PSScriptRoot "ps_modules/D365GitOps/functions/MergeDrivers/$ScriptName")
+	) | Where-Object { Test-Path -LiteralPath $_ -PathType Leaf } | Select-Object -First 1
+	if (-not $scriptPath) {
+		Write-Warning "Merge driver script $ScriptName not found. Files with merge=$Name are merged line by line."
+		return
+	}
+
+	$scriptPath = (Resolve-Path -LiteralPath $scriptPath).ProviderPath.Replace('\', '/')
+	Invoke-Git @('config', "merge.$Name.driver", "pwsh -NoProfile -File `"$scriptPath`" -Base %O -Ours %A -Theirs %B -MarkerSize %L -FilePath %P")
+}
+
 $env:AZURE_DEVOPS_EXT_PAT = $Pat
 $azExtensions = az extension list --query '[].name' --output json | ConvertFrom-Json
 if ($azExtensions -notcontains 'azure-devops') {
@@ -240,25 +262,8 @@ $repositoryId = (az repos show --repository "$RepositoryName" --query id --outpu
 
 Invoke-Git @('fetch', 'origin', $TargetBranch)
 Invoke-Git @('checkout', '-B', $DailyBuildBranch, "origin/$TargetBranch")
-$mergeLabelScriptPath = Join-Path (Split-Path $PSScriptRoot -Parent) 'ps_modules/D365GitOps/functions/MergeDrivers/Merge-D365LabelFile.ps1'
-if (Test-Path -Path $mergeLabelScriptPath) {
-	Invoke-Git @('config', 'merge.d365fo-label.driver', "pwsh -File `"$mergeLabelScriptPath`" -Base %O -Ours %A -Theirs %B -MarkerSize %L -FilePath %P")
-}
-else {
-	Write-Verbose -Verbose "Merge label driver script not found at $mergeLabelScriptPath. Skipping merge.d365fo-label.driver configuration."
-}
-# Module layout (functions/DailyBuild -> functions/MergeDrivers) or extension task layout (ps_modules/D365GitOps).
-$mergeXmlScriptPath = @(
-	(Join-Path $PSScriptRoot '../MergeDrivers/Merge-D365XmlFile.ps1'),
-	(Join-Path $PSScriptRoot 'ps_modules/D365GitOps/functions/MergeDrivers/Merge-D365XmlFile.ps1')
-) | Where-Object { Test-Path -LiteralPath $_ -PathType Leaf } | Select-Object -First 1
-if ($mergeXmlScriptPath) {
-	$mergeXmlScriptPath = (Resolve-Path -LiteralPath $mergeXmlScriptPath).ProviderPath.Replace('\', '/')
-	Invoke-Git @('config', 'merge.d365fo-xml.driver', "pwsh -NoProfile -File `"$mergeXmlScriptPath`" -Base %O -Ours %A -Theirs %B -MarkerSize %L -FilePath %P")
-}
-else {
-	Write-Verbose -Verbose "Merge XML driver script Merge-D365XmlFile.ps1 not found. Skipping merge.d365fo-xml.driver configuration."
-}
+Register-MergeDriver -Name 'd365fo-label' -ScriptName 'Merge-D365LabelFile.ps1'
+Register-MergeDriver -Name 'd365fo-xml' -ScriptName 'Merge-D365XmlFile.ps1'
 $mergedPRs = @()
 $skippedPRs = @()
 
